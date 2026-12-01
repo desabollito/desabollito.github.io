@@ -28,9 +28,11 @@ export function diasViandas(fijos, hasta = hoyISO()) {
   for (const d of diasEntre(cambios[0].fecha, hasta)) {
     const [yy, mm, dd] = d.split("-").map(Number);
     if (new Date(yy, mm - 1, dd).getDay() === 0) continue;   // los domingos no hay vianda
+    if (v.borrados?.[d]) continue;   // día borrado a mano
     const c = [...cambios].reverse().find(x => x.fecha <= d);
     const tecs = v.dias?.[d] || c.tecs || [];
-    const vianda = Number(c.vianda) || 0, envio = Number(c.envio) || 0;
+    const p = v.porDia?.[d];   // valor cambiado solo para ese día
+    const vianda = Number(p?.vianda ?? c.vianda) || 0, envio = Number(p?.envio ?? c.envio) || 0;
     out.push({ fecha: d, tecs, vianda, envio, ajustado: !!v.dias?.[d], parte: tecs.length ? vianda + envio / tecs.length : 0 });
   }
   return out;
@@ -176,7 +178,7 @@ export function vistaFijos(view) {
           const chips = tecs.filter(t => ed || d.tecs.includes(t.id)).map(t => { const si = d.tecs.includes(t.id);
             return `<${ed ? "button type=\"button\"" : "span"} class="vchip ${si ? "on" : ""}" data-tec="${esc(t.id)}">${esc(t.nombre)}${si ? ` <b>${pesos(d.parte)}</b>` : ""}</${ed ? "button" : "span"}>`; }).join("");
           return `<div class="vdia" data-dia="${d.fecha}">
-            <div class="vdia-top"><strong>${diaLabel(d.fecha)}</strong><b>${pesos(totalDia)}</b></div>
+            <div class="vdia-top"><strong>${diaLabel(d.fecha)}</strong><span class="vdia-der"><b>${pesos(totalDia)}</b>${ed ? `<button type="button" class="icon-btn sm" data-dia-valor aria-label="Cambiar el valor de este día">${icon("edit")}</button><button type="button" class="icon-btn sm" data-dia-borrar aria-label="Borrar este día">${icon("trash")}</button>` : ""}</span></div>
             <div class="vdia-chips">${chips || `<span class="muted small">Nadie</span>`}</div>
           </div>`; }).join("")}</div>` : ""}`;
   };
@@ -200,6 +202,21 @@ export function vistaFijos(view) {
       guardar({ viandas: { cambios: ult ? valoresVianda(cambios, fecha, vianda, envio, nuevoId())
         : [{ id: nuevoId(), fecha, tecs: cfg.tecnicos.map(t => t.id).filter(id => marcados.has(id)), vianda, envio }] } },
         ult ? `Viandas: desde ${fechaCorta(fecha)} vianda ${pesos(vianda)} y envío ${pesos(envio)}` : `Empezó las viandas desde ${fechaCorta(fecha)}: vianda ${pesos(vianda)}, envío ${pesos(envio)}`);
+      s.close(); toast("Guardado", "success");
+    };
+  };
+
+  // Valor de un solo día (no toca los demás)
+  const sheetDia = d => {
+    if (!d) return;
+    const s = openSheet({ title: `Valor del ${diaLabel(d.fecha)}`, body: `<form class="stack">
+      <label class="field"><span>Vianda (por técnico)</span><input type="number" inputmode="numeric" name="vianda" min="0" value="${d.vianda}" required></label>
+      <label class="field"><span>Envío (se reparte entre los que estén)</span><input type="number" inputmode="numeric" name="envio" min="0" value="${d.envio}"></label>
+      <button class="btn btn-primary btn-block">Guardar</button></form>` });
+    $("form", s.el).onsubmit = e => {
+      e.preventDefault();
+      const vianda = Number(e.target.vianda.value) || 0, envio = Number(e.target.envio.value) || 0;
+      guardar({ viandas: { porDia: { [d.fecha]: { vianda, envio } } } }, `Viandas del ${fechaCorta(d.fecha)}: vianda ${pesos(vianda)} y envío ${pesos(envio)}`);
       s.close(); toast("Guardado", "success");
     };
   };
@@ -295,6 +312,9 @@ export function vistaFijos(view) {
     if (t.closest("[data-del-casa]") && cid && await confirmar({ title: "¿Quitar esta casa?", message: "Se borran sus pagos y estadías.", ok: "Quitar", danger: true }))
       return guardarCasas(casas().filter(x => x.id !== cid), `Quitó la casa ${casas().find(x => x.id === cid)?.nombre || ""}`);
     const dia = t.closest("[data-dia]"), cel = t.closest("[data-tec]");
+    if (dia && F.editando && t.closest("[data-dia-valor]")) return sheetDia(diasViandas(fijos).find(x => x.fecha === dia.dataset.dia));
+    if (dia && F.editando && t.closest("[data-dia-borrar]") && await confirmar({ title: `¿Borrar el ${diaLabel(dia.dataset.dia)}?`, message: "Ese día no se cuenta en las viandas.", ok: "Borrar", danger: true }))
+      return guardar({ viandas: { borrados: { [dia.dataset.dia]: true } } }, `Viandas: borró el ${fechaCorta(dia.dataset.dia)}`);
     if (dia && cel && F.editando) {
       const d = diasViandas(fijos).find(x => x.fecha === dia.dataset.dia); if (!d) return;
       const id = cel.dataset.tec, tecs = d.tecs.includes(id) ? d.tecs.filter(x => x !== id) : [...d.tecs, id];

@@ -1504,7 +1504,8 @@ body[data-lector-uno="1"] .estado-fila, body[data-lector-uno="1"] #topbar .searc
 .fijos-kv-total { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; font-weight: 700; }
 .vdias { display: flex; flex-direction: column; gap: 10px; }
 .vdia { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
-.vdia-top { display: flex; justify-content: space-between; align-items: baseline; }
+.vdia-top { display: flex; justify-content: space-between; align-items: center; }
+.vdia-der { display: flex; align-items: center; gap: 4px; }
 .vdia-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .vchip { border: 1px dashed var(--line-2); background: none; color: var(--muted); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 13px; font-weight: 600; }
 .vchip.on { border-style: solid; border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
