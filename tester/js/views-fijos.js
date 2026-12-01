@@ -32,7 +32,8 @@ export function diasViandas(fijos, hasta = hoyISO()) {
     const c = [...cambios].reverse().find(x => x.fecha <= d);
     const tecs = v.dias?.[d] || c.tecs || [];
     const p = v.porDia?.[d];   // valor cambiado solo para ese día
-    const vianda = Number(p?.vianda ?? c.vianda) || 0, envio = Number(p?.envio ?? c.envio) || 0;
+    let vianda = Number(p?.vianda ?? c.vianda) || 0, envio = Number(p?.envio ?? c.envio) || 0;
+    if (p?.total != null) { vianda = tecs.length ? Number(p.total) / tecs.length : 0; envio = 0; }   // total fijo del día, repartido entre los que estén
     out.push({ fecha: d, tecs, vianda, envio, ajustado: !!v.dias?.[d], parte: tecs.length ? vianda + envio / tecs.length : 0 });
   }
   return out;
@@ -209,14 +210,20 @@ export function vistaFijos(view) {
   // Valor de un solo día (no toca los demás)
   const sheetDia = d => {
     if (!d) return;
+    const n = d.tecs.length;
     const s = openSheet({ title: `Valor del ${diaLabel(d.fecha)}`, body: `<form class="stack">
       <label class="field"><span>Vianda (por técnico)</span><input type="number" inputmode="numeric" name="vianda" min="0" value="${d.vianda}" required></label>
       <label class="field"><span>Envío (se reparte entre los que estén)</span><input type="number" inputmode="numeric" name="envio" min="0" value="${d.envio}"></label>
+      <label class="field"><span>Total del día (o escribí el total directo)</span><input type="number" inputmode="numeric" name="total" min="0" value="${n * d.vianda + (n ? d.envio : 0)}"></label>
       <button class="btn btn-primary btn-block">Guardar</button></form>` });
-    $("form", s.el).onsubmit = e => {
+    const f = $("form", s.el), suma = () => n * (Number(f.vianda.value) || 0) + (n ? Number(f.envio.value) || 0 : 0);
+    f.oninput = e => { if (e.target !== f.total) f.total.value = suma(); };
+    f.onsubmit = e => {
       e.preventDefault();
-      const vianda = Number(e.target.vianda.value) || 0, envio = Number(e.target.envio.value) || 0;
-      guardar({ viandas: { porDia: { [d.fecha]: { vianda, envio } } } }, `Viandas del ${fechaCorta(d.fecha)}: vianda ${pesos(vianda)} y envío ${pesos(envio)}`);
+      const vianda = Number(f.vianda.value) || 0, envio = Number(f.envio.value) || 0, total = Number(f.total.value) || 0;
+      // Si tocó el total, queda fijo ese total y se reparte; si no, vianda y envío
+      guardar({ viandas: { porDia: { [d.fecha]: total !== suma() ? { total, vianda: deleteField(), envio: deleteField() } : { vianda, envio, total: deleteField() } } } },
+        total !== suma() ? `Viandas del ${fechaCorta(d.fecha)}: total ${pesos(total)}` : `Viandas del ${fechaCorta(d.fecha)}: vianda ${pesos(vianda)} y envío ${pesos(envio)}`);
       s.close(); toast("Guardado", "success");
     };
   };

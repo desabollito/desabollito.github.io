@@ -1,5 +1,6 @@
 // Registro de novedades (Ajustes → Novedades), la más nueva arriba. Agregar una entrada con cada versión que valga la pena contar.
 export const NOVEDADES = [
+  { v: "4.57.1", items: ["Viandas: al cambiar el valor de un día también se puede escribir el total del día directo; se reparte entre los que estén."] },
   { v: "4.57.0", items: ["Viandas: al editar, cada día tiene botones para cambiar su valor (solo ese día) o borrarlo."] },
   { v: "4.56.5", items: ["Repuestos por Vehículo: filtrando un estado, cada auto muestra también sus otros repuestos."] },
   { v: "4.56.4", items: ["Repuestos: en la vista por Vehículo los números de los estados cuentan autos (con algún repuesto en ese estado)."] },
