@@ -1,6 +1,6 @@
 // node tests/versiones.test.mjs
 import assert from "node:assert/strict";
-import { estadoEn, marcarVianda, valoresVianda, fechaRep, tocarTec, cambiarGrupo, grupoSolo, fechasDeSueldo, repartirTurnos } from "../tester/js/domain.js";
+import { estadoEn, marcarVianda, valoresVianda, fechaRep, tocarTec, cambiarGrupo, grupoSolo, fechasDeSueldo, mesesDeSueldo, repartirTurnos } from "../tester/js/domain.js";
 
 // Más nueva primero: c cambió B, b borró A... cada una guarda cómo estaba antes
 const actual = { cfg: { v: 3 }, fila: { t: ["x"] } };
@@ -71,6 +71,11 @@ assert.deepEqual(fechasDeSueldo({ fijo: true, desde: "2026-09-27", hasta: "2026-
 assert.deepEqual(fechasDeSueldo({ desde: "2026-11-01", hasta: "2026-11-30" }, "2026-11-03"), [], "con hasta: aparece al llegar");
 assert.deepEqual(fechasDeSueldo({ desde: "2026-11-01", hasta: "2026-11-30" }, "2026-11-30"), ["2026-11-01"]);
 assert.deepEqual(fechasDeSueldo({ desde: "2026-11-03" }, "2026-11-03"), ["2026-11-03"], "sin hasta: el mismo día");
+// Cierre por mes: cada sueldo con los descuentos de sus fechas, sin huecos ni días repetidos
+const porMes = (l, hoy) => mesesDeSueldo(l, hoy).map(x => [x.mes, x.desde, x.hasta, x.items.length]);
+assert.deepEqual(porMes([fijo], "2026-12-03"), [["2026-10", "", "2026-10-26", 1], ["2026-11", "2026-10-27", "2026-11-26", 1], ["", "2026-11-27", "", 0]]);
+assert.deepEqual(porMes([fijo, { desde: "2026-11-03" }], "2026-12-03")[1], ["2026-11", "2026-10-27", "2026-11-26", 2], "dos sueldos del mismo mes van juntos");
+assert.deepEqual(porMes([], "2026-12-03"), [["", "", "", 0]], "sin sueldos: todo en curso");
 console.log("ok");
 
 // Agenda: 2 por día, lunes a viernes, desde el viernes 13/11 (que ya tiene 1 turno) → vie, lun, lun, mar

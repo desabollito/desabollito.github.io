@@ -35,7 +35,7 @@ const conFijos = () => { try { return localStorage.getItem("gastosSinFijos") !==
 const G = { mes: null, q: "", cat: null, metodo: null, orden: "fecha", dir: -1 };
 const claveMes = () => G.mes || "";
 const mesActual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
-const nombreMes = k => { const [y, m] = k.split("-").map(Number); return `${MESES[m - 1]} ${y}`; };
+export const nombreMes = k => { const [y, m] = k.split("-").map(Number); return `${MESES[m - 1]} ${y}`; };
 const moverMes = (k, n) => { const [y, m] = k.split("-").map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
 
 const ORDEN_G = [["fecha", "Fecha"], ["monto", "Monto"], ["categoria", "Categoría"], ["metodo", "Método"]];

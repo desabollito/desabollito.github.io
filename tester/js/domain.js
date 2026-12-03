@@ -29,6 +29,21 @@ export function fechasDeSueldo(m, hoy, pDesde, pHasta) {
   for (let k = 0, f = desde; f <= tope && k < 240; f = masMes(desde, ++k)) if (masMes(f, 1) <= hoy && (!pDesde || f >= pDesde)) out.push(f);
   return out;
 }
+const masDias = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); const f = new Date(y, m - 1, d + n);
+  return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`; };
+// Cierre de una persona a sueldo, mes por mes: los sueldos que cerraron y las fechas de sus descuentos (desde/hasta incluidos, "" = sin límite).
+// Los períodos van pegados para que ningún descuento se pierda ni se repita; el último (mes "") es lo que todavía no cerró
+export function mesesDeSueldo(sueldos, hoy) {
+  const meses = {};
+  sueldos.forEach(m => fechasDeSueldo(m, hoy).forEach(f => {
+    const fin = m.fijo ? masDias(masMes(f, 1), -1) : m.hasta || f, x = meses[fin.slice(0, 7)] ||= { mes: fin.slice(0, 7), desde: "", hasta: "", items: [] };
+    if (fin > x.hasta) x.hasta = fin;
+    x.items.push({ m, f });
+  }));
+  const out = [...Object.values(meses).sort((a, b) => a.mes.localeCompare(b.mes)), { mes: "", desde: "", hasta: "", items: [] }];
+  out.forEach((x, i) => { if (i) x.desde = masDias(out[i - 1].hasta, 1); });
+  return out;
+}
 // Día del auto en la planilla de técnicos: el primero que lo hizo entrar (Reparando), no los pasos siguientes
 export const fechaRep = v => v.fechas?.enreparacion || v.fechas?.reparado || v.fechas?.llamado || v.fechas?.entregado || v.fechas?.facturado || "";
 // Tocar a un técnico en un auto: si estaba marcado sale solo él. Si no, queda su grupo y nadie más (grupo: él y sus compañeros);

@@ -7,8 +7,9 @@ import { db, collection, doc, onSnapshot, writeBatch } from "./firebase.js";
 import { S, activos, puedeVer, mensajeError, soyAdmin, linkTecnicos } from "./data.js";
 import { $, $$, esc, icon, toast, openSheet, confirmar, pedirTexto, fechaCorta, hoyISO, busy, pesos, nuevoId } from "./ui.js";
 import { setTopbar } from "./shell.js";
-import { estadoActual, fechaRep, tocarTec, cambiarGrupo, grupoSolo, masMes, fechasDeSueldo } from "./domain.js";
+import { estadoActual, fechaRep, tocarTec, cambiarGrupo, grupoSolo, masMes, fechasDeSueldo, mesesDeSueldo } from "./domain.js";
 import { viandasPorTec, repartoAlquiler } from "./views-fijos.js";
+import { nombreMes } from "./views-gastos.js";
 import { descargarTabla } from "./excel.js";
 import { crearVersiones, botonesVersion } from "./versiones.js";
 
@@ -26,8 +27,6 @@ export function vistaPlanillas(view) {
 const DIAS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 const diaLabel = iso => { const [y, m, d] = iso.split("-").map(Number); const f = new Date(y, m - 1, d); return `${DIAS[f.getDay()]} ${d}/${m}`; };
 const lunesDe = iso => { const [y, m, d] = iso.split("-").map(Number); const f = new Date(y, m - 1, d); f.setDate(f.getDate() - ((f.getDay() + 6) % 7));
-  return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`; };
-const masDias = (iso, n) => { const [y, m, d] = iso.split("-").map(Number); const f = new Date(y, m - 1, d + n);
   return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`; };
 // Cuentan los autos desde que entran a reparar (Reparando, Revisión, Contactado, Entregado o Facturado)
 const entregado = v => ["enreparacion", "reparado", "llamado", "entregado", "facturado"].includes(estadoActual(v));
@@ -199,8 +198,7 @@ export function vistaTecnicos(view) {
     }));
   };
 
-  const enPeriodo = m => (!T.desde || m.fecha >= T.desde) && (!T.hasta || m.fecha <= T.hasta);
-  const movsDe = (id, tipo) => (cfg.movs || []).filter(m => enPeriodo(m) && m.tec === id && m.tipo === tipo);
+  const movsDe = (id, tipo, { desde, hasta }) => (cfg.movs || []).filter(m => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta) && m.tec === id && m.tipo === tipo);
   const suma = l => l.reduce((a, m) => a + (Number(m.monto) || 0), 0);
   const norm = n => String(n || "").trim().toUpperCase();
   // Gastos fijos tiene sus propios técnicos. Se cruzan por nombre; un sacabollo "PAB+ROD" junta a PABLO y RODRI.
@@ -224,12 +222,10 @@ export function vistaTecnicos(view) {
     return out;
   };
   // Sueldos: cada uno con su rango (desde/hasta). "Fijo" se repite todos los meses desde "desde" (hasta "hasta" si tiene).
-  // En el cierre cuenta el monto completo si cae en el período elegido; los fijos cuentan una vez por mes.
+  // En el cierre van separados por mes (mesesDeSueldo), cada uno con sus descuentos.
   const fechasSueldo = m => fechasDeSueldo(m, hoyISO(), T.desde, T.hasta);
-  const vecesSueldo = m => fechasSueldo(m).length;
   const sueldosDe = id => (cfg.movs || []).filter(m => m.tec === id && m.tipo === "sueldo");
-  const totalSueldo = id => sueldosDe(id).reduce((a, m) => a + (Number(m.monto) || 0) * vecesSueldo(m), 0);
-  // Lo que falta pagar (pestaña Sueldos); el cierre sigue usando el total
+  // Lo que falta pagar (pestaña Sueldos)
   const sueldoPendiente = id => sueldosDe(id).reduce((a, m) => a + (Number(m.monto) || 0) * fechasSueldo(m).filter(f => !m.pagados?.[f]).length, 0);
   // Una tira por sueldo (los fijos, una por mes) con su botón "Pagar". Los fijos muestran la fecha de cierre de ese mes (desde 22/09 → 22/10)
   const tiraSueldo = (m, f) => { const ok = !!m.pagados?.[f];   // solo aparecen los ya cerrados: sin pagar, rosa
@@ -259,48 +255,57 @@ export function vistaTecnicos(view) {
   // Números del cierre (los usan las tarjetas y la descarga)
   const datosCierre = rows => {
     const s = sumaPorTec(rows), { de, sueltos } = asignarFijos(), ftecs = fijos.tecnicos || [];
-    const vi = viandasPorTec(fijos, ftecs, T.desde, T.hasta), al = repartoAlquiler(fijos, ftecs, T.desde, T.hasta).porTec;
-    const item = (t, ids, sueldo) => {
+    // per: período que se descuenta; los de sueldo traen el mes y sus sueldos (items)
+    const item = (t, ids, sueldo, per = { desde: T.desde, hasta: T.hasta }) => {
+      const vi = viandasPorTec(fijos, ftecs, per.desde, per.hasta), al = repartoAlquiler(fijos, ftecs, per.desde, per.hasta).porTec;
       const v = ids.reduce((a, id) => a + (vi[id] || 0), 0), a = ids.reduce((x, id) => x + (al[id] || 0), 0);
-      const ganado = sueldo ? totalSueldo(t.id) : s[t.id] || 0;
-      const ad = movsDe(t.id, "adelanto"), ga = movsDe(t.id, "gasto");
+      const ganado = sueldo ? suma(per.items.map(x => x.m)) : s[t.id] || 0;
+      const ad = movsDe(t.id, "adelanto", per), ga = movsDe(t.id, "gasto", per);
       // Adelantos se descuentan siempre. A los de sueldo, "Descontar gastos": si = todos, fijos = solo viandas y alquiler, no = ninguno (true viejo = si)
       const d = cfg.descontar?.[t.id], modo = !sueldo || d === true ? "si" : d || "no";
       const descG = modo === "si", descF = modo !== "no";
-      return { t, sueldo, autos: rows.filter(r => r.tecs.includes(t.id)).length, ganado, ad, ga, v, a, modo, descG, descF,
+      return { t, sueldo, per, autos:rows.filter(r => r.tecs.includes(t.id)).length, ganado, ad, ga, v, a, modo, descG, descF,
         gastos: suma(ga) + v + a, fin: ganado - suma(ad) - (descG ? suma(ga) : 0) - (descF ? v + a : 0) };
     };
     return [...cfg.tecnicos.map(t => item(t, de[t.id] || [], false)),
-      ...(sinSueldos ? [] : personasSueldo(sueltos)).map(p => item(p, sueltos.filter(f => norm(f.nombre) === norm(p.nombre)).map(f => f.id), true))];
+      ...(sinSueldos ? [] : personasSueldo(sueltos)).flatMap(p => mesesDeSueldo(sueldosDe(p.id), hoyISO())
+        .map(per => item(p, sueltos.filter(f => norm(f.nombre) === norm(p.nombre)).map(f => f.id), true, per)))];
   };
+  // Los de sueldo agrupados por mes, del primero al último; "En curso" (mes "") al final
+  const sueldosPorMes = l => [...new Set(l.filter(x => x.sueldo).map(x => x.per.mes))].sort((a, b) => (a || "9999").localeCompare(b || "9999"))
+    .map(mes => ({ titulo: `Sueldos ${mes ? nombreMes(mes) : "en curso"}`, gente: l.filter(x => x.sueldo && x.per.mes === mes) }));
   const pintarCierre = rows => {
     const total = rows.reduce((a, r) => a + r.valor, 0);
     const hayFijos = !!(fijos.viandas?.cambios?.length || fijos.alquiler?.pagos?.length || fijos.alquiler?.casas?.length);
-    const tarjeta = ({ t, sueldo, autos, ganado, ad, ga, v, a, modo, descG, descF, gastos, fin }) => {
+    const tarjeta = ({ t, sueldo, per, autos,ganado, ad, ga, v, a, modo, descG, descF, gastos, fin }) => {
       const sw = sueldo ? `<div class="tec-linea tec-desc"><span>Descontar gastos</span><div class="seg seg-sm" role="radiogroup" aria-label="Descontar gastos">${[["si", "Sí"], ["fijos", "Solo fijos"], ["no", "No"]].map(([k, txt]) =>
         `<button type="button" class="seg-btn ${modo === k ? "on" : ""}" data-descontar="${k}" role="radio" aria-checked="${modo === k}" ${S.invitado ? "disabled" : ""}>${txt}</button>`).join("")}</div></div>` : "";
+      const rango = [per.desde && `desde ${fechaCorta(per.desde)}`, per.hasta && `hasta ${fechaCorta(per.hasta)}`].filter(Boolean).join(" ");
+      // Los nuevos se cargan en "En curso": el mes sale de la fecha que se les ponga
+      const agrega = T.editando && !per.mes;
       return `<section class="tec-cierre" data-tecid="${esc(t.id)}">
-        <h3 class="tec-cierre-nombre">${esc(t.nombre)}${sueldo ? "" : ` <small>${autos} autos</small>`}</h3>
+        <h3 class="tec-cierre-nombre">${esc(t.nombre)} <small>${sueldo ? rango : `${autos} autos`}</small></h3>
         <div class="tec-linea"><span>${sueldo ? "Sueldo" : "Total ganado"}</span><b>${pesos(ganado)}</b></div>
-        <div class="tec-linea"><span>Adelantos</span><b>-${pesos(suma(ad))}</b>${T.editando ? `<button type="button" class="link-btn small" data-add-mov="adelanto">+ Adelanto</button>` : ""}</div>
+        ${sueldo ? `<ul class="tec-movs">${per.items.map(x => tiraSueldo(x.m, x.f)).join("") || `<li class="muted small">Todavía no cerró</li>`}</ul>` : ""}
+        <div class="tec-linea"><span>Adelantos</span><b>-${pesos(suma(ad))}</b>${agrega ? `<button type="button" class="link-btn small" data-add-mov="adelanto">+ Adelanto</button>` : ""}</div>
         <ul class="tec-movs">${listaMovs(ad, "Sin adelantos")}</ul>
-        <div class="${descG ? "" : "tec-aparte"}"><div class="tec-linea"><span>Gastos</span><b>-${pesos(suma(ga))}</b>${T.editando ? `<button type="button" class="link-btn small" data-add-mov="gasto">+ Gasto</button>` : ""}</div>
+        <div class="${descG ? "" : "tec-aparte"}"><div class="tec-linea"><span>Gastos</span><b>-${pesos(suma(ga))}</b>${agrega ? `<button type="button" class="link-btn small" data-add-mov="gasto">+ Gasto</button>` : ""}</div>
         <ul class="tec-movs">${listaMovs(ga, "Sin gastos")}</ul></div>
         ${hayFijos ? `<div class="${descF ? "" : "tec-aparte"}"><div class="tec-linea"><span>Viandas</span><b>-${pesos(v)}</b></div>
         <div class="tec-linea"><span>Alquiler</span><b>-${pesos(a)}</b></div></div>` : ""}
         ${sw}<div class="tec-linea tec-gtot"><span>Gastos totales</span><b>${pesos(gastos)}</b></div>
-        <div class="tec-linea tec-final"><span>Final a pagar</span><b>${pesos(fin)}</b>${(ok => `<button type="button" class="btn btn-sm ${ok ? "btn-primary" : "btn-ghost"}" data-cierre-pagado aria-pressed="${ok}" ${S.invitado ? "disabled" : ""}>${ok ? `${icon("check")}Pagado` : "Pagar"}</button>`)(!!cfg.pagado?.[t.id])}</div>
+        <div class="tec-linea tec-final"><span>${sueldo && !per.mes ? "Se descuenta al cerrar" : "Final a pagar"}</span><b>${pesos(fin)}</b>${sueldo ? "" : (ok => `<button type="button" class="btn btn-sm ${ok ? "btn-primary" : "btn-ghost"}" data-cierre-pagado aria-pressed="${ok}" ${S.invitado ? "disabled" : ""}>${ok ? `${icon("check")}Pagado` : "Pagar"}</button>`)(!!cfg.pagado?.[t.id])}</div>
       </section>`;
     };
-    const l = datosCierre(rows), ps = l.filter(x => x.sueldo);
+    const l = datosCierre(rows);
     return `<div class="tec-cierre-top">
         <div class="tec-stat"><small>Autos</small><strong>${rows.length}</strong></div>
         <div class="tec-stat"><small>Valor de todos los autos</small><strong>${pesos(total)}</strong></div>
       </div>
       <h3 class="tec-cierre-tit">Sacabollos</h3>
       <div class="tec-cierre-grid">${l.filter(x => !x.sueldo).map(tarjeta).join("")}</div>
-      ${ps.length ? `<h3 class="tec-cierre-tit">Sueldos</h3>
-      <div class="tec-cierre-grid">${ps.map(tarjeta).join("")}</div>` : ""}`;
+      ${sueldosPorMes(l).map(({ titulo, gente }) => `<h3 class="tec-cierre-tit">${titulo}</h3>
+      <div class="tec-cierre-grid">${gente.map(tarjeta).join("")}</div>`).join("")}`;
   };
 
   // ── Acciones ──
@@ -507,7 +512,7 @@ export function vistaTecnicos(view) {
   });
   // Hojas del cierre, como la planilla: una persona por columna y los conceptos hacia abajo. Sacabollos y sueldos van en hojas separadas
   const cierreDescarga = rows => {
-    const l = datosCierre(rows), ps = l.filter(x => x.sueldo);
+    const l = datosCierre(rows);
     const hoja = (titulo, gente, arriba) => {
       // TOTAL primero, una columna vacía y después cada uno; los descuentos en rojo rosado
       const fila = (etq, f, total = gente.reduce((a, x) => a + (Number(f(x)) || 0), 0)) => [etq, total, "", ...gente.map(f)];
@@ -520,7 +525,7 @@ export function vistaTecnicos(view) {
         ...gente.map(x => ({ titulo: x.t.nombre, ancho: 21, tipo: "moneda", centro: true }))] };
     };
     return [hoja("Cierre", l.filter(x => !x.sueldo), fila => [fila("AUTOS", x => String(x.autos), String(rows.length)), fila("GANANCIA", x => x.ganado)]),
-      ...(ps.length ? [hoja("Cierre de sueldos", ps, fila => [fila("SUELDO", x => x.ganado)])] : [])];
+      ...sueldosPorMes(l).map(({ titulo, gente }) => hoja(titulo, gente, fila => [fila("SUELDO", x => x.ganado)]))];
   };
   const alternarEdicion = () => {
     T.editando = !T.editando; V.editando(T.editando);
